@@ -131,6 +131,10 @@
                 </button>
             </div>
 
+            <button id="btnFireMissile" class="fixed bottom-16 right-3 sm:right-6 pointer-events-auto z-30 sci-btn sci-btn-rose rounded-xl px-3 py-2 font-sci text-[10px] sm:text-xs font-bold text-rose-100 shadow-xl">
+                🚀 MISSILE <span id="hudMissileAmmo" class="ml-1 text-amber-200">2 / 2</span>
+            </button>
+
             <h1 class="font-sci text-2xl sm:text-4xl font-black tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-sky-300 via-fuchsia-200 to-amber-300 mb-1">
                 ASTEROID MINER
             </h1>
@@ -232,7 +236,11 @@
                 </div>
                 <div class="flex items-start gap-2">
                     <span class="text-amber-400 font-bold shrink-0">💻 Desktop:</span>
-                    <span><b>WASD/Arrows</b> steer &amp; thrust, <b>Space/Click</b> fire, <b>U</b> RPG Tech Tree, <b>E</b> Station Dock.</span>
+                    <span><b>WASD/Arrows</b> steer &amp; thrust, <b>Space/Click</b> fire, <b>Shift+Space</b> missile, <b>U</b> RPG Tech Tree, <b>E</b> Station Dock.</span>
+                </div>
+                <div class="flex items-start gap-2 text-orange-200/90">
+                    <span class="font-bold shrink-0">☀️ Stellar Hazards:</span>
+                    <span>Stay clear of the orange heat zone. Stars are heavily armored, but destroying one has a small chance to earn a large credit bounty.</span>
                 </div>
                 <div class="flex items-start gap-2 text-rose-300/90 pt-1 border-t border-slate-800/80">
                     <span class="font-bold shrink-0">💀 Permadeath Upgrades:</span>
@@ -419,6 +427,8 @@
                 </div>
             </div>
 
+            <div id="stationShipTabs" class="flex flex-wrap gap-2 mb-4 border-b border-slate-800 pb-3"></div>
+
             <!-- Station Services Section (Only active when physically docked near a station) -->
             <div id="stationServicesPanel" class="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-5">
                 <!-- 5-Tier Ore Refinery -->
@@ -478,6 +488,9 @@
                         <button id="btnRefuelShip" class="w-full sci-btn sci-btn-amber rounded-xl py-1.5 px-3 font-sci text-[11px] font-bold text-amber-200">
                             ⛽ Refuel Tanks (0 CR)
                         </button>
+                        <button id="btnReloadMissiles" class="w-full sci-btn rounded-xl py-1.5 px-3 font-sci text-[11px] font-bold text-rose-200">
+                            🚀 Reload Missiles (0 / 2)
+                        </button>
                     </div>
                 </div>
             </div>
@@ -487,6 +500,18 @@
                 <span>✈️ <b>In-Flight Telemetry:</b> RPG upgrades require <b>both Credits (CR) and Tech Points (TP)</b> and are installed while docked at any Space Station!</span>
             </div>
 
+            <div id="fleetPurchasePanel" class="hidden mb-5 rounded-xl p-4 bg-slate-900/80 border border-emerald-400/30">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <div>
+                        <div class="font-sci text-sm font-bold uppercase tracking-wider text-emerald-300">Expand Your Fleet</div>
+                        <div id="fleetPurchaseSummary" class="text-xs text-slate-400 mt-1">Choose a stock chassis to recruit.</div>
+                    </div>
+                    <div id="fleetCapacityLabel" class="font-mono text-xs text-sky-200"></div>
+                </div>
+                <div id="fleetPurchaseGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+            </div>
+
+            <div id="stationShipManagement">
             <!-- Live RPG Ship Telemetry Summary -->
             <div class="bg-slate-900/70 rounded-xl p-3 border border-slate-800 mb-4">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -518,6 +543,7 @@
                     </div>
                     <div id="treeBranch_utility" class="space-y-2.5"></div>
                 </div>
+            </div>
             </div>
 
             <div class="mt-5 pt-3 border-t border-slate-800 flex justify-end">
@@ -864,6 +890,26 @@
                 req: null,
                 desc: '+20% chance per rank to extract bonus double/triple ore chunks.'
             },
+            missileCabin: {
+                branch: 'weapons',
+                name: 'Expanded Missile Cabin',
+                icon: '🚀',
+                maxRank: 3,
+                costs: [1800, 7200, 24000],
+                tpCosts: [1, 1, 2],
+                req: null,
+                desc: '+1 missile capacity per rank. Missiles can be reloaded at a station.'
+            },
+            targetingMissile: {
+                branch: 'weapons',
+                name: 'Targeting Missile Guidance',
+                icon: '🎯',
+                maxRank: 1,
+                costs: [6500],
+                tpCosts: [2],
+                req: { node: 'missileCabin', rank: 1, label: 'Requires Expanded Missile Cabin Lv.1' },
+                desc: 'Missiles home toward the nearest hostile ship.'
+            },
 
             // Branch 2: Defense & Survivability
             hullPlating: {
@@ -1141,6 +1187,7 @@
         const PREFS_STORAGE_KEY = 'starSectorMinerPrefs_v4';
         const LOCAL_SAVE_KEY = 'starSectorMinerSave_v4';
         const LOCAL_DEPLETED_KEY = 'starSectorDepletedAsts_v4';
+        const LOCAL_DESTROYED_STARS_KEY = 'starSectorDestroyedStars_v1';
 
         let selectedCallsign = 'VANGUARD-1';
         let selectedShipType = 'vanguard';
@@ -1200,18 +1247,26 @@
                 callsign: selectedCallsign,
                 fireCooldown: 0,
                 lastFireSeq: 0,
+                missileAmmo: 2,
+                lastMissileSeq: 0,
                 spawnProtectTimer: 3.5,
-                invulnTimer: 0
+                invulnTimer: 0,
+                whiteHoleEscapeTimer: 0,
+                whiteHoleWarpCooldown: 0
             };
         }
 
         let player = createDefaultPlayer();
+        let fleetShips = [];
+        let fleetShipSeq = 0;
+        const FLEET_PURCHASE_COSTS = [5000, 15000, 30000];
         let camera = { x: player.x, y: player.y };
         let lastOutOfFuelToast = 0;
         let gameRunning = false;
         let gameMode = 'local'; // 'local' | 'online'
         let modalOpen = false;
         let playerDead = false;
+        let activeStationTab = 'primary';
 
         function getXpForNextLevel(lvl) {
             return Math.round(90 * Math.pow(1.34, lvl - 1));
@@ -1263,6 +1318,61 @@
             for (const k of ORE_KEYS) total += (p.cargo?.[k] || 0);
             return total;
         }
+        function getMissileCapacity(p = player) {
+            return 2 + (p.upgrades?.missileCabin || 0);
+        }
+        function createFleetShip(shipType) {
+            const def = getShipDef(shipType);
+            const upgrades = createBaseUpgrades();
+            const index = fleetShipSeq++;
+            const offset = (index % 2 === 0 ? -1 : 1) * (110 + Math.floor(index / 2) * 55);
+            const angle = player.angle + Math.PI;
+            const ship = {
+                id: `fleet_${Date.now()}_${index}`,
+                callsign: `${def.shortName.toUpperCase()}-${index + 1}`,
+                shipType: def.id,
+                x: player.x + Math.cos(angle) * 150 + Math.sin(angle) * offset,
+                y: player.y + Math.sin(angle) * 150 - Math.cos(angle) * offset,
+                vx: player.vx,
+                vy: player.vy,
+                angle: player.angle,
+                thrustLevel: 0,
+                color: getWeaponRankPalette(1).trimColor,
+                level: 1,
+                xp: 0,
+                techPoints: 1,
+                upgrades,
+                hull: def.baseHull,
+                shield: def.baseShield,
+                fuel: 0,
+                cargo: { iron: 0, cobalt: 0, gold: 0, emerald: 0, aether: 0 },
+                fireCooldown: 0,
+                missileAmmo: 2,
+                timeSinceHit: 10
+            };
+            ship.color = getPlayerRankColor(ship);
+            return ship;
+        }
+
+        function normalizeFleetShip(data, index) {
+            if (!data || typeof data !== 'object') data = {};
+            const shipType = data && SHIP_TYPES[data.shipType] ? data.shipType : SHIP_TYPE_KEYS[0];
+            const base = createFleetShip(shipType);
+            return {
+                ...base,
+                ...data,
+                id: typeof data.id === 'string' ? data.id : base.id,
+                callsign: typeof data.callsign === 'string' ? data.callsign : `${getShipDef(shipType).shortName.toUpperCase()}-${index + 1}`,
+                upgrades: { ...createBaseUpgrades(), ...(data.upgrades || {}) },
+                cargo: { iron: 0, cobalt: 0, gold: 0, emerald: 0, aether: 0, ...(data.cargo || {}) },
+                missileAmmo: typeof data.missileAmmo === 'number' ? Math.max(0, data.missileAmmo) : 2
+            };
+        }
+
+        function getFleetShipById(id) {
+            return fleetShips.find(ship => ship.id === id) || null;
+        }
+
         function getMaxSpeed(p = player) {
             return getShipDef(p.shipType).baseSpeed * (1 + (p.upgrades?.thrusterDrive || 0) * 0.14);
         }
@@ -1313,6 +1423,22 @@
             }
         }
 
+        function grantFleetShipXP(ship, amount) {
+            if (!ship || amount <= 0) return;
+            ship.xp += amount;
+            let leveled = false;
+            while (ship.xp >= getXpForNextLevel(ship.level)) {
+                ship.xp -= getXpForNextLevel(ship.level);
+                ship.level += 1;
+                ship.techPoints += 1;
+                leveled = true;
+            }
+            if (leveled) {
+                spawnFloatingText(ship.x, ship.y - 42, `${ship.callsign} LEVEL ${ship.level} • +1 TP`, '#34d399');
+                sfx.playPickup(3);
+            }
+        }
+
         /* =====================================================================
            4. INFINITE PROCEDURAL CHUNK UNIVERSE & OFF-SCREEN ASTEROID SPAWNING
            ===================================================================== */
@@ -1345,7 +1471,9 @@
 
         const activeChunks = new Map();
         const knownStations = new Map();
+        const knownStars = new Map();
         const depletedAsteroids = new Map(); // astId -> timestamp (ms)
+        const destroyedStars = new Set();
         const ASTEROID_RESPAWN_MS = 85000;   // Replenishes after ~85s ONLY while chunk is off-screen
 
         function getChunkStation(cx, cy) {
@@ -1359,7 +1487,7 @@
                     dockRadius: 215,
                     safeRadius: 340,
                     gravityRadius: 1020,
-                    gravityStrength: 34000
+                    gravityStrength: 17000
                 };
             }
             const rng = makeChunkRng(cx, cy, 101);
@@ -1380,7 +1508,7 @@
                 dockRadius: 198,
                 safeRadius: 310,
                 gravityRadius: 960,
-                gravityStrength: 31000
+                gravityStrength: 15500
             };
         }
 
@@ -1397,8 +1525,43 @@
                 y: ay,
                 coreRadius: 34,
                 pullRadius: 720,
-                strength: 76000
+                strength: 38000
             };
+        }
+
+        function getChunkStar(cx, cy, station, anomaly) {
+            if (Math.abs(cx) <= 1 && Math.abs(cy) <= 1) return null;
+            const rng = makeChunkRng(cx, cy, 404);
+            if (rng() > 0.12) return null;
+
+            const x = cx * CHUNK_SIZE + (0.25 + rng() * 0.5) * CHUNK_SIZE;
+            const y = cy * CHUNK_SIZE + (0.25 + rng() * 0.5) * CHUNK_SIZE;
+            if (station && Math.hypot(x - station.x, y - station.y) < station.safeRadius + 260) return null;
+            if (anomaly && Math.hypot(x - anomaly.x, y - anomaly.y) < anomaly.pullRadius * 0.7) return null;
+
+            const id = `star_${cx}_${cy}`;
+            if (destroyedStars.has(id)) return null;
+            const knownStar = knownStars.get(id);
+            if (knownStar) return knownStar;
+
+            const radius = 92 + rng() * 44;
+            const maxHp = Math.round(6500 + rng() * 2000);
+            const colors = ['#fbbf24', '#fb923c', '#f87171', '#fde68a'];
+            const star = {
+                id,
+                x,
+                y,
+                radius,
+                dangerRadius: radius + 110,
+                hp: maxHp,
+                maxHp,
+                color: colors[Math.floor(rng() * colors.length)],
+                hasBounty: rng() < 0.08,
+                bountyCredits: 20000 + Math.floor(rng() * 30001),
+                phase: rng() * Math.PI * 2
+            };
+            knownStars.set(id, star);
+            return star;
         }
 
         function pickOreTier(rng, distFromOrigin) {
@@ -1452,6 +1615,7 @@
             const station = getChunkStation(cx, cy);
             if (station) knownStations.set(chunkKey(cx, cy), station);
             const anomaly = getChunkAnomaly(cx, cy, station);
+            const star = getChunkStar(cx, cy, station, anomaly);
 
             const rng = makeChunkRng(cx, cy, 303);
             const count = 9 + Math.floor(rng() * 7);
@@ -1467,6 +1631,7 @@
 
                 if (station && Math.hypot(ax - station.x, ay - station.y) < station.safeRadius + 65) continue;
                 if (anomaly && Math.hypot(ax - anomaly.x, ay - anomaly.y) < 150) continue;
+                if (star && Math.hypot(ax - star.x, ay - star.y) < star.radius + 80) continue;
 
                 const depTime = depletedAsteroids.get(astId);
                 if (depTime) {
@@ -1487,7 +1652,8 @@
                 if (!isPointVisibleOnScreen(bx, by, 300)) {
                     const safeFromSt = !station || Math.hypot(bx - station.x, by - station.y) > station.safeRadius + 80;
                     const safeFromWh = !anomaly || Math.hypot(bx - anomaly.x, by - anomaly.y) > 165;
-                    if (safeFromSt && safeFromWh) {
+                    const safeFromStar = !star || Math.hypot(bx - star.x, by - star.y) > star.radius + 100;
+                    if (safeFromSt && safeFromWh && safeFromStar) {
                         const bonusRng = () => Math.random();
                         const oreKey = pickOreTier(bonusRng, Math.hypot(bx, by));
                         asteroids.push(buildAsteroidEntity(`ast_dyn_${cx}_${cy}_${now}`, bx, by, oreKey, bonusRng));
@@ -1495,7 +1661,7 @@
                 }
             }
 
-            return { cx, cy, station, anomaly, asteroids };
+            return { cx, cy, station, anomaly, star, asteroids };
         }
 
         function updateActiveChunks(isInitialLoad = false) {
@@ -1551,6 +1717,29 @@
                 if (ch.anomaly) list.push(ch.anomaly);
             });
             return list;
+        }
+
+        function getRandomOtherAnomaly(source) {
+            const activeCandidates = getActiveAnomalies().filter(anomaly => anomaly.id !== source.id);
+            if (activeCandidates.length > 0) {
+                return activeCandidates[Math.floor(Math.random() * activeCandidates.length)];
+            }
+
+            const candidates = [];
+            const sourceCx = Math.floor(source.x / CHUNK_SIZE);
+            const sourceCy = Math.floor(source.y / CHUNK_SIZE);
+            for (let dx = -8; dx <= 8; dx++) {
+                for (let dy = -8; dy <= 8; dy++) {
+                    const cx = sourceCx + dx;
+                    const cy = sourceCy + dy;
+                    const anomaly = getChunkAnomaly(cx, cy, getChunkStation(cx, cy));
+                    if (anomaly && anomaly.id !== source.id) candidates.push(anomaly);
+                }
+            }
+
+            return candidates.length > 0
+                ? candidates[Math.floor(Math.random() * candidates.length)]
+                : null;
         }
 
         function findNearestKnownStation(wx, wy) {
@@ -1775,7 +1964,179 @@
             }
         }
 
-        function destroyBotShip(bot, byLocalPlayer = false) {
+        function damageFleetShip(ship, damage) {
+            ship.timeSinceHit = 0;
+            let remaining = damage;
+            if (ship.shield > 0) {
+                const absorbed = Math.min(ship.shield, remaining);
+                ship.shield -= absorbed;
+                remaining -= absorbed;
+            }
+            if (remaining > 0) ship.hull = Math.max(0, ship.hull - remaining);
+            if (ship.hull <= 0) destroyFleetShip(ship);
+        }
+
+        function destroyFleetShip(ship) {
+            createExplosionParticles(ship.x, ship.y, ship.color, 30);
+            sfx.playExplosion(1.2);
+            for (const oreKey of ORE_KEYS) {
+                const amount = Math.min(12, ship.cargo[oreKey] || 0);
+                for (let i = 0; i < amount; i++) spawnOrePickup(ship.x, ship.y, oreKey);
+            }
+            spawnFloatingText(ship.x, ship.y - 36, `${ship.callsign} LOST • TECH DESTROYED`, '#fb7185');
+            const index = fleetShips.indexOf(ship);
+            if (index !== -1) fleetShips.splice(index, 1);
+            if (activeStationTab === ship.id) activeStationTab = 'primary';
+            persistNow();
+            if (modalOpen) refreshRpgStationModal();
+        }
+
+        function updateFleetShips(dt) {
+            const activeAsts = getActiveAsteroids();
+
+            for (let i = 0; i < fleetShips.length; i++) {
+                const ship = fleetShips[i];
+                ship.fireCooldown = Math.max(0, ship.fireCooldown - dt);
+                ship.timeSinceHit += dt;
+                if (ship.timeSinceHit > 5 && ship.shield < getMaxShield(ship)) {
+                    ship.shield = Math.min(getMaxShield(ship), ship.shield + 4 * dt);
+                }
+                if (ship.timeSinceHit > 6 && getHullRegenRate(ship) > 0 && ship.hull < getMaxHull(ship)) {
+                    ship.hull = Math.min(getMaxHull(ship), ship.hull + getHullRegenRate(ship) * dt);
+                }
+
+                const playerDist = Math.hypot(player.x - ship.x, player.y - ship.y);
+                let targetBot = null;
+                let targetBotDist = 760;
+                for (const bot of botShips) {
+                    const dist = Math.hypot(bot.x - ship.x, bot.y - ship.y);
+                    if (dist < targetBotDist) {
+                        targetBot = bot;
+                        targetBotDist = dist;
+                    }
+                }
+
+                let targetAst = null;
+                let targetAstDist = 650;
+                if (!targetBot && playerDist < 950 && getTotalCargo(ship) < getMaxCargo(ship)) {
+                    for (const ast of activeAsts) {
+                        if (ORE_TYPES[ast.oreKey].reqWeaponRank > getWeaponRank(ship)) continue;
+                        const dist = Math.hypot(ast.x - ship.x, ast.y - ship.y);
+                        if (dist < targetAstDist) {
+                            targetAst = ast;
+                            targetAstDist = dist;
+                        }
+                    }
+                }
+
+                let targetPickup = null;
+                let targetPickupDist = 620;
+                if (!targetBot && !targetAst && getTotalCargo(ship) < getMaxCargo(ship)) {
+                    for (const pickup of orePickups) {
+                        const dist = Math.hypot(pickup.x - ship.x, pickup.y - ship.y);
+                        if (dist < targetPickupDist) {
+                            targetPickup = pickup;
+                            targetPickupDist = dist;
+                        }
+                    }
+                }
+
+                const formationSide = (i % 2 === 0 ? -1 : 1) * (120 + Math.floor(i / 2) * 55);
+                const formationX = player.x - Math.cos(player.angle) * 150 - Math.sin(player.angle) * formationSide;
+                const formationY = player.y - Math.sin(player.angle) * 150 + Math.cos(player.angle) * formationSide;
+                let goalX = formationX;
+                let goalY = formationY;
+                let aimX = formationX;
+                let aimY = formationY;
+                let targetDistance = Math.hypot(goalX - ship.x, goalY - ship.y);
+                let shouldFire = false;
+
+                if (targetBot) {
+                    aimX = targetBot.x;
+                    aimY = targetBot.y;
+                    const angleToBot = Math.atan2(targetBot.y - ship.y, targetBot.x - ship.x);
+                    goalX = targetBot.x - Math.cos(angleToBot) * 270;
+                    goalY = targetBot.y - Math.sin(angleToBot) * 270;
+                    targetDistance = targetBotDist;
+                    shouldFire = targetBotDist < 620;
+                } else if (targetAst) {
+                    goalX = targetAst.x;
+                    goalY = targetAst.y;
+                    aimX = targetAst.x;
+                    aimY = targetAst.y;
+                    targetDistance = targetAstDist;
+                    shouldFire = targetAstDist < 390;
+                } else if (targetPickup) {
+                    goalX = targetPickup.x;
+                    goalY = targetPickup.y;
+                    aimX = targetPickup.x;
+                    aimY = targetPickup.y;
+                    targetDistance = targetPickupDist;
+                } else if (playerDist < 180) {
+                    goalX = player.x - Math.cos(player.angle) * 240;
+                    goalY = player.y - Math.sin(player.angle) * 240;
+                    targetDistance = Math.hypot(goalX - ship.x, goalY - ship.y);
+                }
+
+                const desiredAngle = Math.atan2(aimY - ship.y, aimX - ship.x);
+                const angleDiff = normalizeAngleDiff(desiredAngle, ship.angle);
+                ship.angle += Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), getTurnRate(ship) * dt);
+
+                if (targetBot && shouldFire && Math.abs(angleDiff) < 0.3 && ship.fireCooldown <= 0) {
+                    const canFireMissile = ship.missileAmmo > 0;
+                    if (canFireMissile) {
+                        ship.missileAmmo -= 1;
+                        ship.fireCooldown = 1.8;
+                        spawnMissile(
+                            ship.x + Math.cos(ship.angle) * 24,
+                            ship.y + Math.sin(ship.angle) * 24,
+                            ship.angle, ship.vx, ship.vy, ship.id, ship
+                        );
+                    } else {
+                        ship.fireCooldown = 0.55;
+                        spawnWeaponVolley(
+                            ship.x, ship.y, ship.angle, ship.vx, ship.vy,
+                            getWeaponRankPalette(getWeaponRank(ship)).projectileColor,
+                            ship.id, getLaserDamage(ship), ship.upgrades.multiBarrel || 0,
+                            getProjectileSpeed(ship), getProjectileLife(ship), getWeaponRank(ship)
+                        );
+                    }
+                } else if (targetAst && shouldFire && Math.abs(angleDiff) < 0.28 && ship.fireCooldown <= 0) {
+                    ship.fireCooldown = 0.48;
+                    spawnLaserBolt(
+                        ship.x, ship.y, ship.angle, ship.vx, ship.vy,
+                        getWeaponRankPalette(getWeaponRank(ship)).projectileColor,
+                        ship.id, getLaserDamage(ship), getProjectileSpeed(ship),
+                        getProjectileLife(ship), getWeaponRank(ship)
+                    );
+                }
+
+                const goalAngle = Math.atan2(goalY - ship.y, goalX - ship.x);
+                const goalDiff = Math.abs(normalizeAngleDiff(goalAngle, ship.angle));
+                ship.thrustLevel = targetDistance > 100 && goalDiff < 1.4
+                    ? Math.min(0.9, Math.max(0.35, targetDistance / 500))
+                    : 0.08;
+                if (ship.thrustLevel > 0.01) {
+                    const accel = getMaxThrustAccel(ship) * ship.thrustLevel;
+                    ship.vx += Math.cos(ship.angle) * accel * dt;
+                    ship.vy += Math.sin(ship.angle) * accel * dt;
+                }
+
+                ship.vx *= Math.pow(0.68, dt);
+                ship.vy *= Math.pow(0.68, dt);
+                const speed = Math.hypot(ship.vx, ship.vy);
+                const maxSpeed = getMaxSpeed(ship) * 0.86;
+                if (speed > maxSpeed) {
+                    ship.vx = (ship.vx / speed) * maxSpeed;
+                    ship.vy = (ship.vy / speed) * maxSpeed;
+                }
+                ship.x += ship.vx * dt;
+                ship.y += ship.vy * dt;
+                ship.color = getPlayerRankColor(ship);
+            }
+        }
+
+        function destroyBotShip(bot, killerId = null) {
             createExplosionParticles(bot.x, bot.y, bot.color, 26);
             sfx.playExplosion(1.15);
 
@@ -1787,10 +2148,15 @@
                 spawnOrePickup(bot.x, bot.y, oreKey);
             }
 
-            if (byLocalPlayer) {
-                const xpGain = 55 + bot.weaponRank * 25;
-                grantPlayerXP(xpGain);
-                spawnFloatingText(bot.x, bot.y - 26, `RIVAL DOWN! +${xpGain} XP`, '#f0abfc');
+            const fleetKiller = getFleetShipById(killerId);
+            if (killerId === 'local_player' || fleetKiller) {
+                const xpGain = 110 + bot.weaponRank * 50;
+                const creditGain = 250 + bot.weaponRank * 150;
+                if (fleetKiller) grantFleetShipXP(fleetKiller, xpGain);
+                else grantPlayerXP(xpGain);
+                player.credits += creditGain;
+                spawnFloatingText(bot.x, bot.y - 26, `RIVAL DOWN! +${xpGain} XP • +${creditGain} CR`, '#f0abfc');
+                persistNow();
             }
 
             const idx = botShips.indexOf(bot);
@@ -1808,6 +2174,7 @@
 
         let unsubRemotePlayers = null;
         let unsubSectorDepletions = null;
+        let unsubStarDepletions = null;
         let unsubCombatEvents = null;
         const remotePlayers = new Map();
         const processedHitIds = new Set();
@@ -1833,10 +2200,29 @@
                 xp: Math.round(player.xp),
                 techPoints: player.techPoints,
                 upgrades: player.upgrades,
+                missileAmmo: player.missileAmmo,
                 hull: Math.round(player.hull),
                 shield: Math.round(player.shield),
                 fuel: Number(player.fuel.toFixed(1)),
                 cargo: player.cargo,
+                fleetShips: fleetShips.map(ship => ({
+                    id: ship.id,
+                    callsign: ship.callsign,
+                    shipType: ship.shipType,
+                    x: Math.round(ship.x),
+                    y: Math.round(ship.y),
+                    vx: Math.round(ship.vx),
+                    vy: Math.round(ship.vy),
+                    angle: Number(ship.angle.toFixed(3)),
+                    level: ship.level,
+                    xp: Math.round(ship.xp),
+                    techPoints: ship.techPoints,
+                    upgrades: ship.upgrades,
+                    hull: Math.round(ship.hull),
+                    shield: Math.round(ship.shield),
+                    cargo: ship.cargo,
+                    missileAmmo: ship.missileAmmo
+                })),
                 callsign: player.callsign,
                 color: player.color,
                 updatedAt: Date.now()
@@ -1848,6 +2234,7 @@
             selectedShipType = loadedType;
             respawnShipType = loadedType;
             player = createDefaultPlayer(loadedType);
+            fleetShips = [];
             if (!data) return;
             player.x = typeof data.x === 'number' ? data.x : 0;
             player.y = typeof data.y === 'number' ? data.y : 235;
@@ -1857,11 +2244,17 @@
             player.xp = typeof data.xp === 'number' ? Math.max(0, data.xp) : 0;
             player.techPoints = typeof data.techPoints === 'number' ? Math.max(0, data.techPoints) : 1;
             player.upgrades = { ...createBaseUpgrades(), ...(data.upgrades || {}) };
+            player.missileAmmo = typeof data.missileAmmo === 'number'
+                ? Math.min(getMissileCapacity(player), Math.max(0, data.missileAmmo))
+                : getMissileCapacity(player);
             player.hull = typeof data.hull === 'number' ? Math.min(getMaxHull(player), Math.max(15, data.hull)) : getMaxHull(player);
             player.shield = typeof data.shield === 'number' ? Math.min(getMaxShield(player), Math.max(0, data.shield)) : getMaxShield(player);
             player.fuel = typeof data.fuel === 'number' ? Math.min(getMaxFuel(player), Math.max(0, data.fuel)) : getMaxFuel(player);
             player.cargo = { iron: 0, cobalt: 0, gold: 0, emerald: 0, aether: 0, ...(data.cargo || {}) };
             player.color = getPlayerRankColor(player);
+            fleetShips = Array.isArray(data.fleetShips)
+                ? data.fleetShips.slice(0, 3).map(normalizeFleetShip)
+                : [];
         }
 
         function saveLocalProfile() {
@@ -1873,6 +2266,7 @@
                     if (now - ts < ASTEROID_RESPAWN_MS) depObj[k] = ts;
                 });
                 localStorage.setItem(LOCAL_DEPLETED_KEY, JSON.stringify(depObj));
+                localStorage.setItem(LOCAL_DESTROYED_STARS_KEY, JSON.stringify(Array.from(destroyedStars)));
                 setSaveStatus('Saved', 'bg-emerald-400');
             } catch (e) {}
         }
@@ -1886,6 +2280,11 @@
                     for (const [k, ts] of Object.entries(parsed)) {
                         if (now - ts < ASTEROID_RESPAWN_MS) depletedAsteroids.set(k, ts);
                     }
+                }
+                const rawStars = localStorage.getItem(LOCAL_DESTROYED_STARS_KEY);
+                if (rawStars) {
+                    const parsedStars = JSON.parse(rawStars);
+                    if (Array.isArray(parsedStars)) parsedStars.forEach(id => destroyedStars.add(id));
                 }
                 const raw = localStorage.getItem(LOCAL_SAVE_KEY);
                 if (raw) {
@@ -1992,6 +2391,8 @@
                     weaponRank: getWeaponRank(player),
                     barrelRank: player.upgrades.multiBarrel || 0,
                     fireSeq: player.lastFireSeq || 0,
+                    missileSeq: player.lastMissileSeq || 0,
+                    targetingMissile: player.upgrades.targetingMissile || 0,
                     spawnProtected: player.spawnProtectTimer > 0,
                     dead: playerDead,
                     updatedAt: Date.now()
@@ -2004,6 +2405,14 @@
             try {
                 const astRef = doc(db, 'artifacts', appId, 'public', 'data', 'depletedAstsV4', astId);
                 await setDoc(astRef, { astId, depletedAt: Date.now(), by: currentUser.uid });
+            } catch (e) {}
+        }
+
+        async function recordMultiplayerStarDepletion(starId) {
+            if (gameMode !== 'online' || !currentUser || !db) return;
+            try {
+                const starRef = doc(db, 'artifacts', appId, 'public', 'data', 'destroyedStarsV1', starId);
+                await setDoc(starRef, { starId, destroyedAt: Date.now(), by: currentUser.uid });
             } catch (e) {}
         }
 
@@ -2050,7 +2459,9 @@
                             targetY: d.y,
                             renderAngle: d.angle,
                             targetAngle: d.angle,
-                            seenFireSeq: d.fireSeq || 0
+                            seenFireSeq: d.fireSeq || 0,
+                            seenMissileSeq: d.missileSeq || 0,
+                            deathRewarded: false
                         });
                     } else {
                         if (d.fireSeq && d.fireSeq !== existing.seenFireSeq && !d.dead) {
@@ -2062,6 +2473,20 @@
                                 existing.vx || 0, existing.vy || 0,
                                 rPal.projectileColor, d.uid,
                                 18, d.barrelRank || 0, 780, 1.0, rRank
+                            );
+                        }
+                        if (d.missileSeq && d.missileSeq !== existing.seenMissileSeq && !d.dead) {
+                            existing.seenMissileSeq = d.missileSeq;
+                            const remoteMissileShip = {
+                                upgrades: {
+                                    targetingMissile: d.targetingMissile || 0,
+                                    plasmaOutput: Math.max(0, (d.weaponRank || 1) - 1)
+                                }
+                            };
+                            spawnMissile(
+                                existing.renderX, existing.renderY, d.angle,
+                                existing.vx || 0, existing.vy || 0,
+                                d.uid, remoteMissileShip
                             );
                         }
                         existing.shipType = d.shipType || 'vanguard';
@@ -2081,6 +2506,7 @@
                         existing.barrelRank = d.barrelRank || 0;
                         existing.spawnProtected = !!d.spawnProtected;
                         existing.dead = !!d.dead;
+                        if (!existing.dead) existing.deathRewarded = false;
                     }
                 });
 
@@ -2107,7 +2533,22 @@
                 });
             }, (err) => console.error('Depletions snapshot error:', err));
 
-            // 3. PvP Combat Hit Listener (Damage + Physical Knockback Impulse)
+            // 3. Shared Destroyed Stars
+            const starsCol = collection(db, 'artifacts', appId, 'public', 'data', 'destroyedStarsV1');
+            unsubStarDepletions = onSnapshot(starsCol, (snapshot) => {
+                snapshot.forEach((docSnap) => {
+                    const d = docSnap.data();
+                    if (!d || !d.starId) return;
+                    destroyedStars.add(d.starId);
+                    knownStars.delete(d.starId);
+                    activeChunks.forEach((ch) => {
+                        if (ch.star && ch.star.id === d.starId) ch.star = null;
+                    });
+                });
+                saveLocalProfile();
+            }, (err) => console.error('Star depletions snapshot error:', err));
+
+            // 4. PvP Combat Hit Listener (Damage + Physical Knockback Impulse)
             const hitsCol = collection(db, 'artifacts', appId, 'public', 'data', 'pvpHitsV4');
             unsubCombatEvents = onSnapshot(hitsCol, (snapshot) => {
                 const now = Date.now();
@@ -2136,6 +2577,7 @@
         function stopMultiplayerSubscriptions() {
             if (unsubRemotePlayers) { unsubRemotePlayers(); unsubRemotePlayers = null; }
             if (unsubSectorDepletions) { unsubSectorDepletions(); unsubSectorDepletions = null; }
+            if (unsubStarDepletions) { unsubStarDepletions(); unsubStarDepletions = null; }
             if (unsubCombatEvents) { unsubCombatEvents(); unsubCombatEvents = null; }
             remotePlayers.clear();
         }
@@ -2161,6 +2603,7 @@
            7. WEAPONS, RECOIL, KNOCKBACK, PICKUPS, DAMAGE & PERMADEATH RESET
            ===================================================================== */
         const lasers = [];
+        const missiles = [];
         const orePickups = [];
         const particles = [];
         const floatingTexts = [];
@@ -2246,6 +2689,78 @@
                 spawnLaserBolt(x + fwdX * 12 + sideX * 12, y + fwdY * 12 + sideY * 12, angle + 0.075, shipVx, shipVy, color, ownerId, dmg, projSpeed, life, weaponRank);
                 spawnLaserBolt(x + fwdX * 12 - sideX * 12, y + fwdY * 12 - sideY * 12, angle - 0.075, shipVx, shipVy, color, ownerId, dmg, projSpeed, life, weaponRank);
             }
+        }
+
+        function findNearestMissileTarget(x, y, ownerId = 'local_player') {
+            let best = null;
+            let bestDist = Infinity;
+
+            for (const bot of botShips) {
+                const dist = Math.hypot(bot.x - x, bot.y - y);
+                if (dist < bestDist) {
+                    best = { id: bot.id, type: 'bot', x: bot.x, y: bot.y };
+                    bestDist = dist;
+                }
+            }
+
+            if (gameMode === 'online' && ownerId === 'local_player') {
+                remotePlayers.forEach((rp, uid) => {
+                    if (rp.dead) return;
+                    const dist = Math.hypot(rp.renderX - x, rp.renderY - y);
+                    if (dist < bestDist) {
+                        best = { id: uid, type: 'player', x: rp.renderX, y: rp.renderY };
+                        bestDist = dist;
+                    }
+                });
+            } else if (gameMode === 'online' && !ownerId.startsWith('fleet_') && ownerId !== 'local_player') {
+                if (!playerDead) {
+                    best = { id: 'local_player', type: 'local', x: player.x, y: player.y };
+                    bestDist = Math.hypot(player.x - x, player.y - y);
+                }
+                remotePlayers.forEach((rp, uid) => {
+                    if (rp.dead || uid === ownerId) return;
+                    const dist = Math.hypot(rp.renderX - x, rp.renderY - y);
+                    if (dist < bestDist) {
+                        best = { id: uid, type: 'player', x: rp.renderX, y: rp.renderY };
+                        bestDist = dist;
+                    }
+                });
+            }
+
+            return best;
+        }
+
+        function spawnMissile(x, y, angle, shipVx, shipVy, ownerId, ship = player) {
+            const targeting = (ship.upgrades?.targetingMissile || 0) > 0;
+            const target = targeting ? findNearestMissileTarget(x, y, ownerId) : null;
+            const speed = 520;
+            missiles.push({
+                x,
+                y,
+                vx: Math.cos(angle) * speed + shipVx * 0.25,
+                vy: Math.sin(angle) * speed + shipVy * 0.25,
+                angle,
+                speed,
+                ownerId,
+                damage: 220,
+                weaponRank: getWeaponRank(ship),
+                life: 4.5,
+                homing: targeting,
+                targetId: target ? target.id : null,
+                targetType: target ? target.type : null
+            });
+        }
+
+        function tryFirePlayerMissile() {
+            if (!gameRunning || modalOpen || playerDead || player.missileAmmo <= 0) return;
+            player.missileAmmo -= 1;
+            player.lastMissileSeq = (player.lastMissileSeq || 0) + 1;
+            if (player.spawnProtectTimer > 0) player.spawnProtectTimer = 0;
+
+            const x = player.x + Math.cos(player.angle) * 24;
+            const y = player.y + Math.sin(player.angle) * 24;
+            spawnMissile(x, y, player.angle, player.vx, player.vy, 'local_player', player);
+            sfx.playLaser(0.78);
         }
 
         function tryFirePlayerWeapons() {
@@ -2410,6 +2925,10 @@
             window.addEventListener('keydown', (e) => {
                 if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
                 keys[e.code] = true;
+                if (e.code === 'Space' && e.shiftKey && !e.repeat) {
+                    e.preventDefault();
+                    tryFirePlayerMissile();
+                }
 
                 if (e.code === 'KeyE' && gameRunning && !playerDead) {
                     if (modalOpen) {
@@ -2563,6 +3082,8 @@
             player.fireCooldown = Math.max(0, player.fireCooldown - dt);
             player.spawnProtectTimer = Math.max(0, player.spawnProtectTimer - dt);
             player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+            player.whiteHoleEscapeTimer = Math.max(0, player.whiteHoleEscapeTimer - dt);
+            player.whiteHoleWarpCooldown = Math.max(0, player.whiteHoleWarpCooldown - dt);
             player.timeSinceHit += dt;
 
             document.getElementById('spawnProtectBanner').classList.toggle(
@@ -2603,7 +3124,7 @@
                         }
                     }
 
-                    if (keys['Space'] || rightFire.active || mouseHoldFire) {
+                    if ((keys['Space'] && !keys['ShiftLeft'] && !keys['ShiftRight']) || rightFire.active || mouseHoldFire) {
                         tryFirePlayerWeapons();
                     }
                 }
@@ -2688,9 +3209,36 @@
                         player.vx += (dx / dist) * pullAccel * dt;
                         player.vy += (dy / dist) * pullAccel * dt;
 
-                        if (dist < wh.coreRadius + 16 && player.invulnTimer <= 0) {
-                            player.invulnTimer = 0.45;
-                            applyDamageToPlayer(22 * dampMult, 'White Hole Singularity');
+                        if (dist < wh.coreRadius + 16 && player.whiteHoleWarpCooldown <= 0) {
+                            const exitAnomaly = getRandomOtherAnomaly(wh);
+                            if (exitAnomaly) {
+                                const exitAngle = Math.random() * Math.PI * 2;
+                                const exitOffset = exitAnomaly.coreRadius + 40;
+                                player.x = exitAnomaly.x + Math.cos(exitAngle) * exitOffset;
+                                player.y = exitAnomaly.y + Math.sin(exitAngle) * exitOffset;
+
+                                const ejectionSpeed = 1600;
+                                player.vx = Math.cos(exitAngle) * ejectionSpeed;
+                                player.vy = Math.sin(exitAngle) * ejectionSpeed;
+                                player.angle = exitAngle;
+                                player.whiteHoleEscapeTimer = 1.2;
+                                player.whiteHoleWarpCooldown = 1.6;
+                                player.invulnTimer = Math.max(player.invulnTimer, 0.6);
+                                camera.x = player.x;
+                                camera.y = player.y;
+
+                                applyDamageToPlayer(22 * dampMult, 'White Hole Ejection', true);
+                                createExplosionParticles(wh.x, wh.y, '#e879f9', 18);
+                                createExplosionParticles(player.x, player.y, '#e879f9', 26);
+                                spawnFloatingText(player.x, player.y - 44, 'WHITE-HOLE EJECTION', '#e879f9');
+                            } else {
+                                player.whiteHoleWarpCooldown = 0.45;
+                                if (player.invulnTimer <= 0) {
+                                    player.invulnTimer = 0.45;
+                                    applyDamageToPlayer(22 * dampMult, 'White Hole Singularity');
+                                }
+                            }
+                            break;
                         }
                     }
                 }
@@ -2704,7 +3252,7 @@
 
                 const speed = Math.hypot(player.vx, player.vy);
                 const maxSpd = getMaxSpeed(player);
-                if (speed > maxSpd) {
+                if (speed > maxSpd && player.whiteHoleEscapeTimer <= 0) {
                     player.vx = (player.vx / speed) * maxSpd;
                     player.vy = (player.vy / speed) * maxSpd;
                 }
@@ -2740,6 +3288,35 @@
                     }
                 }
 
+                // Stellar heat hazard and hard surface collision
+                activeChunks.forEach((ch) => {
+                    const star = ch.star;
+                    if (!star) return;
+
+                    const dx = player.x - star.x;
+                    const dy = player.y - star.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < star.dangerRadius && player.invulnTimer <= 0) {
+                        const proximity = 1 - dist / star.dangerRadius;
+                        applyDamageToPlayer(8 + proximity * 18, 'Stellar Heat');
+                        player.invulnTimer = 0.8;
+                        createExplosionParticles(player.x, player.y, star.color, 6);
+                    }
+
+                    const minDist = star.radius + 22;
+                    if (dist < minDist) {
+                        const nx = dist > 0.001 ? dx / dist : Math.cos(player.angle);
+                        const ny = dist > 0.001 ? dy / dist : Math.sin(player.angle);
+                        player.x = star.x + nx * minDist;
+                        player.y = star.y + ny * minDist;
+                        const inwardSpeed = player.vx * nx + player.vy * ny;
+                        if (inwardSpeed < 0) {
+                            player.vx -= nx * inwardSpeed * 1.7;
+                            player.vy -= ny * inwardSpeed * 1.7;
+                        }
+                    }
+                });
+
                 // Camera smoothly tracks player
                 camera.x += (player.x - camera.x) * Math.min(1, dt * 9);
                 camera.y += (player.y - camera.y) * Math.min(1, dt * 9);
@@ -2760,8 +3337,10 @@
                 for (let i = 0; i < ch.asteroids.length; i++) {
                     ch.asteroids[i].angle += ch.asteroids[i].rotSpeed * dt;
                 }
+                if (ch.star) ch.star.phase += dt;
             });
 
+            updateFleetShips(dt);
             updateBots(dt);
             updateRemotePlayerInterpolation(dt);
             updateProjectilesAndPickups(dt);
@@ -2795,8 +3374,103 @@
             });
         }
 
+        function resolveMissileTarget(missile) {
+            if (missile.targetType === 'bot') {
+                const bot = botShips.find(candidate => candidate.id === missile.targetId);
+                if (bot) return { x: bot.x, y: bot.y };
+            } else if (missile.targetType === 'player') {
+                const remote = remotePlayers.get(missile.targetId);
+                if (remote && !remote.dead) return { x: remote.renderX, y: remote.renderY };
+            } else if (missile.targetType === 'local' && !playerDead) {
+                return { x: player.x, y: player.y };
+            }
+
+            const target = findNearestMissileTarget(missile.x, missile.y, missile.ownerId);
+            if (!target) {
+                missile.targetId = null;
+                missile.targetType = null;
+                return null;
+            }
+            missile.targetId = target.id;
+            missile.targetType = target.type;
+            return target;
+        }
+
+        function updateMissiles(dt) {
+            for (let i = missiles.length - 1; i >= 0; i--) {
+                const missile = missiles[i];
+                missile.life -= dt;
+                if (missile.life <= 0) {
+                    missiles.splice(i, 1);
+                    continue;
+                }
+
+                if (missile.homing) {
+                    const target = resolveMissileTarget(missile);
+                    if (target) {
+                        const desiredAngle = Math.atan2(target.y - missile.y, target.x - missile.x);
+                        const diff = normalizeAngleDiff(desiredAngle, missile.angle);
+                        missile.angle += Math.sign(diff) * Math.min(Math.abs(diff), 2.8 * dt);
+                    }
+                }
+
+                missile.vx = Math.cos(missile.angle) * missile.speed;
+                missile.vy = Math.sin(missile.angle) * missile.speed;
+                missile.x += missile.vx * dt;
+                missile.y += missile.vy * dt;
+
+                let consumed = false;
+                for (let b = botShips.length - 1; b >= 0; b--) {
+                    const bot = botShips[b];
+                    if (Math.hypot(missile.x - bot.x, missile.y - bot.y) > 24) continue;
+
+                    consumed = true;
+                    let remaining = missile.damage;
+                    if (bot.shield > 0) {
+                        const absorbed = Math.min(bot.shield, remaining);
+                        bot.shield -= absorbed;
+                        remaining -= absorbed;
+                    }
+                    bot.hull -= remaining;
+                    createExplosionParticles(missile.x, missile.y, '#fb923c', 18);
+                    if (missile.ownerId === 'local_player') sfx.playHit(bot.shield > 0);
+                    if (bot.hull <= 0) destroyBotShip(bot, missile.ownerId);
+                    break;
+                }
+
+                if (!consumed && missile.ownerId === 'local_player' && gameMode === 'online') {
+                    for (const [uid, remote] of remotePlayers.entries()) {
+                        if (remote.dead || Math.hypot(missile.x - remote.renderX, missile.y - remote.renderY) > 23) continue;
+                        consumed = true;
+                        if (remote.spawnProtected || isInsideStationSafeZone(remote.renderX, remote.renderY)) {
+                            spawnFloatingText(remote.renderX, remote.renderY - 22, 'SAFE ZONE', '#38bdf8');
+                        } else {
+                            createExplosionParticles(missile.x, missile.y, '#fb923c', 20);
+                            sendPvPHitEvent(uid, missile.damage, Math.cos(missile.angle) * 90, Math.sin(missile.angle) * 90);
+                            if ((remote.hull || 0) + (remote.shield || 0) <= missile.damage && !remote.deathRewarded) {
+                                remote.deathRewarded = true;
+                                grantPlayerXP(300);
+                                player.credits += 500;
+                                spawnFloatingText(remote.renderX, remote.renderY - 36, 'PILOT ELIMINATED! +300 XP • +500 CR', '#f0abfc');
+                                persistNow();
+                            }
+                        }
+                        break;
+                    }
+                } else if (!consumed && missile.ownerId !== 'local_player' && gameMode === 'online' && !playerDead) {
+                    if (Math.hypot(missile.x - player.x, missile.y - player.y) <= 23) {
+                        consumed = true;
+                        createExplosionParticles(missile.x, missile.y, '#fb923c', 16);
+                    }
+                }
+
+                if (consumed) missiles.splice(i, 1);
+            }
+        }
+
         function updateProjectilesAndPickups(dt) {
             // 1. Update Projectiles & Combat Collisions
+            updateMissiles(dt);
             for (let i = lasers.length - 1; i >= 0; i--) {
                 const l = lasers[i];
                 l.x += l.vx * dt;
@@ -2842,7 +3516,7 @@
                                 bot.aggroTimer = 5.5;
                             }
                             if (bot.hull <= 0) {
-                                destroyBotShip(bot, l.ownerId === 'local_player');
+                                destroyBotShip(bot, l.ownerId);
                             }
                             break;
                         }
@@ -2865,6 +3539,19 @@
                     }
                 }
 
+                if (!consumed && l.ownerId.startsWith('bot_')) {
+                    for (const ship of fleetShips) {
+                        if (Math.hypot(l.x - ship.x, l.y - ship.y) > 19) continue;
+                        consumed = true;
+                        createExplosionParticles(l.x, l.y, l.color, 6);
+                        if (!isInsideStationSafeZone(ship.x, ship.y)) {
+                            const damp = 1 - Math.min(0.60, (ship.upgrades.kineticDampeners || 0) * 0.15);
+                            damageFleetShip(ship, l.damage * damp);
+                        }
+                        break;
+                    }
+                }
+
                 // C. Multiplayer PvP: Local Player Laser Hits Remote Player
                 if (!consumed && gameMode === 'online' && l.ownerId === 'local_player') {
                     for (const [uid, rp] of remotePlayers.entries()) {
@@ -2881,9 +3568,12 @@
                                 rp.renderX += hitDirX * (6 / targetMass);
                                 rp.renderY += hitDirY * (6 / targetMass);
                                 sendPvPHitEvent(uid, l.damage, hitDirX * hitImpulseMag, hitDirY * hitImpulseMag);
-                                if ((rp.hull || 0) + (rp.shield || 0) <= l.damage) {
-                                    grantPlayerXP(150);
-                                    spawnFloatingText(rp.renderX, rp.renderY - 38, 'PILOT ELIMINATED! +150 XP', '#f0abfc');
+                                if ((rp.hull || 0) + (rp.shield || 0) <= l.damage && !rp.deathRewarded) {
+                                    rp.deathRewarded = true;
+                                    grantPlayerXP(300);
+                                    player.credits += 500;
+                                    spawnFloatingText(rp.renderX, rp.renderY - 38, 'PILOT ELIMINATED! +300 XP • +500 CR', '#f0abfc');
+                                    persistNow();
                                 }
                             }
                             break;
@@ -2899,10 +3589,39 @@
                     }
                 }
 
-                // E. Hit Asteroids (Enforcing Weapon Rank Gating!)
+                // E. Hit Stars and Asteroids (Enforcing Asteroid Weapon Rank Gating!)
                 if (!consumed) {
                     activeChunks.forEach((ch) => {
                         if (consumed) return;
+                        const star = ch.star;
+                        if (star && Math.hypot(l.x - star.x, l.y - star.y) <= star.radius + 4) {
+                            consumed = true;
+                            star.hp -= l.damage;
+                            createExplosionParticles(l.x, l.y, star.color, 8);
+                            if (l.ownerId === 'local_player') sfx.playHit(false);
+
+                            if (star.hp <= 0) {
+                                createExplosionParticles(star.x, star.y, star.color, 52);
+                                ch.star = null;
+                                destroyedStars.add(star.id);
+                                knownStars.delete(star.id);
+                                recordMultiplayerStarDepletion(star.id);
+                                saveLocalProfile();
+
+                                if (l.ownerId === 'local_player') {
+                                    sfx.playExplosion(1.5);
+                                    if (star.hasBounty) {
+                                        player.credits += star.bountyCredits;
+                                        spawnFloatingText(star.x, star.y - 18, `RARE STELLAR BOUNTY +${star.bountyCredits.toLocaleString()} CR`, '#fbbf24');
+                                        persistNow();
+                                    } else {
+                                        spawnFloatingText(star.x, star.y - 18, 'STELLAR CORE DESTROYED • NO BOUNTY', '#fdba74');
+                                    }
+                                }
+                            }
+                            return;
+                        }
+
                         for (let a = ch.asteroids.length - 1; a >= 0; a--) {
                             const ast = ch.asteroids[a];
                             if (Math.hypot(l.x - ast.x, l.y - ast.y) <= ast.radius + 4) {
@@ -2928,13 +3647,18 @@
                                         ch.asteroids.splice(a, 1);
 
                                         let yieldChunks = 2 + (Math.random() < 0.45 ? 1 : 0);
-                                        if (l.ownerId === 'local_player') {
-                                            sfx.playExplosion(0.95);
-                                            const matrixChance = (player.upgrades.miningMatrix || 0) * 0.20;
+                                        const fleetMiner = getFleetShipById(l.ownerId);
+                                        const miningShip = l.ownerId === 'local_player' ? player : fleetMiner;
+                                        if (miningShip) {
+                                            if (l.ownerId === 'local_player') sfx.playExplosion(0.95);
+                                            const matrixChance = (miningShip.upgrades.miningMatrix || 0) * 0.20;
                                             if (Math.random() < matrixChance) yieldChunks += 1;
                                             if (Math.random() < matrixChance * 0.5) yieldChunks += 1;
-                                            grantPlayerXP(oreDef.xp);
-                                            spawnFloatingText(ast.x, ast.y - 12, `+${oreDef.xp} XP`, '#e879f9');
+                                            if (fleetMiner) grantFleetShipXP(fleetMiner, oreDef.xp);
+                                            else {
+                                                grantPlayerXP(oreDef.xp);
+                                                spawnFloatingText(ast.x, ast.y - 12, `+${oreDef.xp} XP`, '#e879f9');
+                                            }
                                             recordMultiplayerAsteroidDepletion(ast.id);
                                         }
 
@@ -2969,6 +3693,30 @@
 
                 p.vx *= Math.pow(0.28, dt);
                 p.vy *= Math.pow(0.28, dt);
+
+                let fleetCollector = null;
+                for (const ship of fleetShips) {
+                    if (getTotalCargo(ship) >= getMaxCargo(ship)) continue;
+                    const dx = ship.x - p.x;
+                    const dy = ship.y - p.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < getTractorRange(ship) && dist > 1) {
+                        const pullSpeed = 280 + (ship.upgrades.tractorBeam || 0) * 95;
+                        p.vx += (dx / dist) * pullSpeed * dt * 4.5;
+                        p.vy += (dy / dist) * pullSpeed * dt * 4.5;
+                    }
+                    if (dist < 24) {
+                        ship.cargo[p.oreKey] = (ship.cargo[p.oreKey] || 0) + 1;
+                        grantFleetShipXP(ship, 8);
+                        spawnFloatingText(ship.x, ship.y - 24, `${ship.callsign} +1 ORE`, ORE_TYPES[p.oreKey].veinColor);
+                        fleetCollector = ship;
+                        break;
+                    }
+                }
+                if (fleetCollector) {
+                    orePickups.splice(i, 1);
+                    continue;
+                }
 
                 if (!playerDead) {
                     const dx = player.x - p.x;
@@ -3305,7 +4053,71 @@
                 }
             }
 
-            // 2. SPACE STATIONS & ORBITAL GRAVITATIONAL WELLS
+            // 2. Rare destructible stars and their heat-danger zones
+            activeChunks.forEach((ch) => {
+                const star = ch.star;
+                if (!star || Math.abs(star.x - camera.x) > viewW * 0.5 + star.dangerRadius || Math.abs(star.y - camera.y) > viewH * 0.5 + star.dangerRadius) return;
+
+                const pulse = 1 + Math.sin(nowSec * 2.2 + star.phase) * 0.035;
+                ctx.save();
+
+                const glow = ctx.createRadialGradient(star.x, star.y, star.radius * 0.45, star.x, star.y, star.dangerRadius);
+                glow.addColorStop(0, 'rgba(251, 146, 60, 0.20)');
+                glow.addColorStop(0.55, 'rgba(239, 68, 68, 0.08)');
+                glow.addColorStop(1, 'rgba(239, 68, 68, 0)');
+                ctx.fillStyle = glow;
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.dangerRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.dangerRadius, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(251, 146, 60, 0.24)';
+                ctx.setLineDash([8, 10]);
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                ctx.shadowColor = star.color;
+                ctx.shadowBlur = 35;
+                const surface = ctx.createRadialGradient(
+                    star.x - star.radius * 0.25, star.y - star.radius * 0.3, star.radius * 0.08,
+                    star.x, star.y, star.radius * pulse
+                );
+                surface.addColorStop(0, '#fff7ed');
+                surface.addColorStop(0.35, '#fef3c7');
+                surface.addColorStop(0.72, star.color);
+                surface.addColorStop(1, '#9a3412');
+                ctx.fillStyle = surface;
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.radius * pulse, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.shadowBlur = 0;
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.radius * pulse, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 237, 213, 0.85)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.restore();
+
+                if (star.hp < star.maxHp) {
+                    const bw = star.radius * 1.6;
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+                    ctx.fillRect(star.x - bw * 0.5, star.y - star.radius - 16, bw, 6);
+                    ctx.fillStyle = '#fb923c';
+                    ctx.fillRect(star.x - bw * 0.5, star.y - star.radius - 16, bw * Math.max(0, star.hp / star.maxHp), 6);
+                }
+
+                if (Math.hypot(star.x - player.x, star.y - player.y) < star.dangerRadius + 180) {
+                    ctx.font = '700 10px Orbitron, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillStyle = '#fdba74';
+                    ctx.fillText('STELLAR HEAT • HIGH RISK', star.x, star.y - star.radius - 23);
+                }
+            });
+
+            // 3. SPACE STATIONS & ORBITAL GRAVITATIONAL WELLS
             for (const st of getActiveStations()) {
                 // Inward drifting orbital gravity rings
                 for (let g = 0; g < 3; g++) {
@@ -3368,7 +4180,7 @@
                 ctx.fillText(st.name, st.x, st.y - st.radius - 16);
             }
 
-            // 3. COLOR-CODED ASTEROIDS & ORE PICKUPS
+            // 4. COLOR-CODED ASTEROIDS & ORE PICKUPS
             const activeAsts = getActiveAsteroids();
             for (let i = 0; i < activeAsts.length; i++) {
                 const ast = activeAsts[i];
@@ -3443,7 +4255,7 @@
                 ctx.restore();
             }
 
-            // 4. WEAPON-RANK COLORED LASERS & EXPLOSION PARTICLES
+            // 5. WEAPON-RANK COLORED LASERS & EXPLOSION PARTICLES
             for (let i = 0; i < lasers.length; i++) {
                 const l = lasers[i];
                 const pal = getWeaponRankPalette(l.weaponRank || 1);
@@ -3470,6 +4282,31 @@
                 ctx.restore();
             }
 
+            for (let i = 0; i < missiles.length; i++) {
+                const missile = missiles[i];
+                ctx.save();
+                ctx.translate(missile.x, missile.y);
+                ctx.rotate(missile.angle);
+                ctx.shadowColor = '#fb923c';
+                ctx.shadowBlur = 12;
+                ctx.fillStyle = '#fb923c';
+                ctx.beginPath();
+                ctx.moveTo(12, 0);
+                ctx.lineTo(-8, -5);
+                ctx.lineTo(-5, 0);
+                ctx.lineTo(-8, 5);
+                ctx.closePath();
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                ctx.strokeStyle = '#fff7ed';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(-5, 0);
+                ctx.lineTo(5, 0);
+                ctx.stroke();
+                ctx.restore();
+            }
+
             for (let i = 0; i < particles.length; i++) {
                 const pt = particles[i];
                 ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -3480,13 +4317,24 @@
             }
             ctx.globalAlpha = 1;
 
-            // 5. MILD-AGGRESSION AI BOTS
+            // 6. MILD-AGGRESSION AI BOTS
             for (const bot of botShips) {
                 const sPct = bot.maxShield > 0 ? (bot.shield || 0) / bot.maxShield : 0;
                 drawShipVector(bot.x, bot.y, bot.angle, bot.shipType, bot.thrustLevel, bot.callsign, bot.hull / bot.maxHull, sPct, 0, false, false, bot.weaponRank || 1);
             }
 
-            // 6. LIVE REMOTE PLAYERS (MULTIPLAYER PVP)
+            // 7. PLAYER FLEET
+            for (const ship of fleetShips) {
+                const sPct = getMaxShield(ship) > 0 ? ship.shield / getMaxShield(ship) : 0;
+                drawShipVector(
+                    ship.x, ship.y, ship.angle, ship.shipType, ship.thrustLevel,
+                    `ALLY ${ship.callsign} [Lv${ship.level}]`,
+                    ship.hull / getMaxHull(ship), sPct,
+                    ship.upgrades.multiBarrel || 0, false, false, getWeaponRank(ship)
+                );
+            }
+
+            // 8. LIVE REMOTE PLAYERS (MULTIPLAYER PVP)
             if (gameMode === 'online') {
                 remotePlayers.forEach((rp) => {
                     if (rp.dead) return;
@@ -3503,7 +4351,7 @@
                 });
             }
 
-            // 7. LOCAL PLAYER SHIP (Colored by Player Weapon Rank Mk I - Mk V)
+            // 9. LOCAL PLAYER SHIP (Colored by Player Weapon Rank Mk I - Mk V)
             if (!playerDead) {
                 const maxS = getMaxShield(player);
                 const sPct = maxS > 0 ? player.shield / maxS : 0;
@@ -3520,7 +4368,7 @@
                 );
             }
 
-            // 8. FLOATING DAMAGE / DEFLECTION / PICKUP TEXTS
+            // 10. FLOATING DAMAGE / DEFLECTION / PICKUP TEXTS
             ctx.font = '700 12px Orbitron, sans-serif';
             ctx.textAlign = 'center';
             for (const ft of floatingTexts) {
@@ -3708,6 +4556,20 @@
                 rCtx.fill();
             }
 
+            // Rare stars
+            activeChunks.forEach((ch) => {
+                const star = ch.star;
+                if (!star) return;
+                const dx = (star.x - player.x) * scale;
+                const dy = (star.y - player.y) * scale;
+                if (dx * dx + dy * dy <= (w * 0.46) * (w * 0.46)) {
+                    rCtx.fillStyle = star.color;
+                    rCtx.beginPath();
+                    rCtx.arc(cx + dx, cy + dy, 3.5, 0, Math.PI * 2);
+                    rCtx.fill();
+                }
+            });
+
             // White Hole Anomalies
             for (const wh of getActiveAnomalies()) {
                 const dx = (wh.x - player.x) * scale;
@@ -3743,6 +4605,18 @@
                     rCtx.fillStyle = '#fb7185';
                     rCtx.beginPath();
                     rCtx.arc(cx + dx, cy + dy, 2.2, 0, Math.PI * 2);
+                    rCtx.fill();
+                }
+            }
+
+            // Fleet ships
+            for (const ship of fleetShips) {
+                const dx = (ship.x - player.x) * scale;
+                const dy = (ship.y - player.y) * scale;
+                if (dx * dx + dy * dy <= (w * 0.46) * (w * 0.46)) {
+                    rCtx.fillStyle = '#34d399';
+                    rCtx.beginPath();
+                    rCtx.arc(cx + dx, cy + dy, 3, 0, Math.PI * 2);
                     rCtx.fill();
                 }
             }
@@ -3838,6 +4712,8 @@
             fuelLabel.className = fuelPct <= 18 ? 'text-rose-400 font-bold animate-pulse' : 'text-orange-300 font-medium';
             document.getElementById('hudFuelText').textContent = `${Math.ceil(player.fuel)} / ${maxF}`;
             document.getElementById('hudFuelBar').style.width = `${fuelPct}%`;
+            document.getElementById('hudMissileAmmo').textContent = `${player.missileAmmo} / ${getMissileCapacity(player)}`;
+            document.getElementById('btnFireMissile').disabled = player.missileAmmo <= 0;
 
             // Cargo & XP Meters
             document.getElementById('hudCargoText').textContent = `${curC} / ${maxC}`;
@@ -3864,26 +4740,90 @@
             }
         }
 
-        function calcTotalCargoValue() {
+        function calcShipCargoValue(ship) {
             let sum = 0;
             for (const k of ORE_KEYS) {
-                sum += (player.cargo[k] || 0) * ORE_TYPES[k].value;
+                sum += (ship.cargo[k] || 0) * ORE_TYPES[k].value;
             }
             return sum;
         }
 
-        function calcRepairCost() {
-            const missing = Math.max(0, getMaxHull(player) - Math.round(player.hull));
+        function calcTotalCargoValue() {
+            return calcShipCargoValue(player) + fleetShips.reduce((sum, ship) => sum + calcShipCargoValue(ship), 0);
+        }
+
+        function getStationServiceShip() {
+            return fleetShips.find(ship => ship.id === activeStationTab) || player;
+        }
+
+        function renderFleetStationTabs() {
+            const tabs = document.getElementById('stationShipTabs');
+            if (activeStationTab !== 'primary' && activeStationTab !== 'fleet-purchase' && !getFleetShipById(activeStationTab)) {
+                activeStationTab = 'primary';
+            }
+            const entries = [{
+                id: 'primary',
+                label: `${player.callsign} • YOUR SHIP`,
+                active: activeStationTab === 'primary'
+            }];
+            for (const ship of fleetShips) {
+                entries.push({
+                    id: ship.id,
+                    label: `${ship.callsign} • LV ${ship.level}`,
+                    active: activeStationTab === ship.id
+                });
+            }
+            if (fleetShips.length < 3) {
+                entries.push({
+                    id: 'fleet-purchase',
+                    label: '+ ADD SHIP',
+                    active: activeStationTab === 'fleet-purchase'
+                });
+            }
+            tabs.innerHTML = '';
+            for (const tab of entries) {
+                const button = document.createElement('button');
+                button.dataset.stationTab = tab.id;
+                button.className = `rounded-lg border px-3 py-2 font-sci text-[10px] font-bold transition-colors ${
+                    tab.active
+                        ? 'border-sky-400 bg-sky-950/80 text-sky-200'
+                        : 'border-slate-700 bg-slate-950/70 text-slate-400 hover:text-white hover:border-slate-500'
+                }`;
+                button.textContent = tab.label;
+                button.addEventListener('click', () => {
+                    activeStationTab = tab.id;
+                    refreshRpgStationModal();
+                });
+                tabs.appendChild(button);
+            }
+        }
+
+        function purchaseFleetShip(shipType) {
+            if (!checkDockableStation() || fleetShips.length >= 3 || !SHIP_TYPES[shipType]) return;
+            const cost = FLEET_PURCHASE_COSTS[fleetShips.length];
+            if (player.credits < cost) return;
+            player.credits -= cost;
+            const ship = createFleetShip(shipType);
+            fleetShips.push(ship);
+            activeStationTab = ship.id;
+            sfx.playDock();
+            persistNow();
+            refreshRpgStationModal();
+            updateHUD();
+        }
+
+        function calcRepairCost(ship = player) {
+            const missing = Math.max(0, getMaxHull(ship) - Math.round(ship.hull));
             return Math.ceil(missing * 0.65);
         }
 
-        function calcShieldRepairCost() {
-            const missing = Math.max(0, getMaxShield(player) - Math.round(player.shield));
+        function calcShieldRepairCost(ship = player) {
+            const missing = Math.max(0, getMaxShield(ship) - Math.round(ship.shield));
             return Math.ceil(missing * 0.50);
         }
 
-        function calcRefuelCost() {
-            const missing = Math.max(0, getMaxFuel(player) - player.fuel);
+        function calcRefuelCost(ship = player) {
+            const missing = Math.max(0, getMaxFuel(ship) - ship.fuel);
             if (missing < 0.5) return 0;
             return Math.max(1, Math.ceil(missing * 0.45));
         }
@@ -3891,73 +4831,129 @@
         function refreshRpgStationModal() {
             const dockSt = checkDockableStation();
             const isDocked = Boolean(dockSt);
-            const wRank = getWeaponRank(player);
-            const sDef = getShipDef(player.shipType);
+            renderFleetStationTabs();
+            const isPurchaseTab = activeStationTab === 'fleet-purchase';
+            const ship = getStationServiceShip();
+            const isPlayerShip = ship === player;
+            const wRank = getWeaponRank(ship);
+            const sDef = getShipDef(ship.shipType);
 
             document.getElementById('modalContextLabel').textContent = isDocked
                 ? `Docked at Orbital Hub (${dockSt.name})`
-                : 'In-Flight Ship RPG Telemetry (Dock at Station to Install)';
-            document.getElementById('modalTitle').textContent = isDocked
-                ? `${dockSt.name} & RPG TECH TREE`
-                : `${sDef.name.toUpperCase()} — RPG TECH TREE`;
+                : 'Dock at a station to manage ships, buy fleet ships, or install tech';
+            document.getElementById('modalTitle').textContent = isPurchaseTab
+                ? 'FLEET RECRUITMENT'
+                : isDocked
+                    ? `${sDef.name.toUpperCase()} • STATION SERVICES & TECH`
+                    : `${sDef.name.toUpperCase()} — RPG TECH TREE`;
 
-            document.getElementById('stationServicesPanel').classList.toggle('hidden', !isDocked);
-            document.getElementById('inFlightNotice').classList.toggle('hidden', isDocked);
+            document.getElementById('stationServicesPanel').classList.toggle('hidden', !isDocked || isPurchaseTab);
+            document.getElementById('inFlightNotice').classList.toggle('hidden', isDocked || isPurchaseTab);
+            document.getElementById('fleetPurchasePanel').classList.toggle('hidden', !isPurchaseTab);
+            document.getElementById('stationShipManagement').classList.toggle('hidden', isPurchaseTab);
 
-            document.getElementById('stTechPoints').textContent = `${player.techPoints} TP`;
+            document.getElementById('stTechPoints').textContent = `${ship.techPoints} TP`;
             document.getElementById('stCredits').textContent = `${Math.round(player.credits).toLocaleString()} CR`;
-            document.getElementById('stLevelSummary').textContent = `Ship Level ${player.level} • Weapon ${ROMAN_RANKS[wRank]} (${getWeaponRankPalette(wRank).rankName})`;
+            document.getElementById('stLevelSummary').textContent = `${ship.callsign} • Ship Level ${ship.level} • Weapon ${ROMAN_RANKS[wRank]} (${getWeaponRankPalette(wRank).rankName})`;
+
+            if (isPurchaseTab) {
+                const cost = FLEET_PURCHASE_COSTS[fleetShips.length] || 0;
+                document.getElementById('fleetCapacityLabel').textContent = `${fleetShips.length + 1} / 4 SHIPS`;
+                document.getElementById('fleetPurchaseSummary').textContent = isDocked
+                    ? `Shared credits: ${Math.round(player.credits).toLocaleString()} CR • Next ship costs ${cost.toLocaleString()} CR.`
+                    : 'Fleet ships can only be recruited while docked at a station.';
+                document.getElementById('fleetPurchaseGrid').innerHTML = SHIP_TYPE_KEYS.map((shipType) => {
+                    const def = getShipDef(shipType);
+                    const canBuy = isDocked && fleetShips.length < 3 && player.credits >= cost;
+                    return `
+                        <div class="rounded-xl border border-slate-700 bg-slate-950/80 p-3">
+                            <div class="font-sci text-xs font-bold text-white">${def.name}</div>
+                            <div class="text-[10px] text-emerald-300 mt-1">${def.role}</div>
+                            <p class="text-[11px] leading-snug text-slate-400 mt-2 mb-3">${def.desc}</p>
+                            <button data-purchase-fleet-ship="${shipType}" ${canBuy ? '' : 'disabled'}
+                                class="w-full sci-btn sci-btn-emerald rounded-lg py-2 px-2 font-sci text-[10px] font-bold text-emerald-100">
+                                ${fleetShips.length >= 3 ? 'FLEET AT CAPACITY' : `RECRUIT • ${cost.toLocaleString()} CR`}
+                            </button>
+                        </div>
+                    `;
+                }).join('');
+                document.querySelectorAll('[data-purchase-fleet-ship]').forEach((button) => {
+                    button.addEventListener('click', () => purchaseFleetShip(button.getAttribute('data-purchase-fleet-ship')));
+                });
+                return;
+            }
 
             if (isDocked) {
-                document.getElementById('stCargoSummary').textContent = `Hold: ${getTotalCargo(player)} / ${getMaxCargo(player)}`;
+                const cargoShips = isPlayerShip ? [player, ...fleetShips] : [ship];
+                const cargoCount = cargoShips.reduce((sum, item) => sum + getTotalCargo(item), 0);
+                const cargoCapacity = cargoShips.reduce((sum, item) => sum + getMaxCargo(item), 0);
+                document.getElementById('stCargoSummary').textContent = isPlayerShip
+                    ? `Fleet Hold: ${cargoCount} / ${cargoCapacity}`
+                    : `Hold: ${cargoCount} / ${cargoCapacity}`;
                 for (const k of ORE_KEYS) {
                     const el = document.getElementById(`stCount_${k}`);
-                    if (el) el.textContent = String(player.cargo[k] || 0);
+                    const count = cargoShips.reduce((sum, item) => sum + (item.cargo[k] || 0), 0);
+                    if (el) el.textContent = String(count);
                 }
-                const sellVal = calcTotalCargoValue();
+                const sellVal = isPlayerShip ? calcTotalCargoValue() : 0;
                 document.getElementById('stSellValue').textContent = `+${sellVal.toLocaleString()} CR`;
-                document.getElementById('btnSellAll').disabled = sellVal <= 0;
+                const btnSellAll = document.getElementById('btnSellAll');
+                btnSellAll.disabled = sellVal <= 0;
+                btnSellAll.querySelector('span').textContent = isPlayerShip
+                    ? '💰 SELL ALL FLEET CARGO'
+                    : 'Select your ship tab to sell fleet cargo';
 
-                const maxH = getMaxHull(player);
-                const curH = Math.round(player.hull);
-                const repCost = calcRepairCost();
+                const maxH = getMaxHull(ship);
+                const curH = Math.round(ship.hull);
+                const repCost = calcRepairCost(ship);
                 document.getElementById('stHullStatus').textContent = `Hull Integrity: ${curH} / ${maxH}`;
                 const btnRepair = document.getElementById('btnRepairHull');
                 btnRepair.textContent = repCost === 0 ? '✓ Hull 100% Intact' : `🔧 Repair Hull (${repCost.toLocaleString()} CR)`;
                 btnRepair.disabled = repCost === 0 || player.credits < repCost;
 
-                const maxS = getMaxShield(player);
-                const curS = Math.round(player.shield);
-                const shdCost = calcShieldRepairCost();
-                const regenActive = (player.upgrades?.shieldCore || 0) > 0;
+                const maxS = getMaxShield(ship);
+                const curS = Math.round(ship.shield);
+                const shdCost = calcShieldRepairCost(ship);
+                const regenActive = (ship.upgrades?.shieldCore || 0) > 0;
                 document.getElementById('stShieldStatus').textContent = `Shield: ${curS} / ${maxS}${regenActive ? ' (Auto-Regen)' : ' (Manual Repair)'}`;
                 const btnShield = document.getElementById('btnRechargeShield');
                 btnShield.textContent = shdCost === 0 ? '✓ Shield 100% Charged' : `💠 Repair Shield (${shdCost.toLocaleString()} CR)`;
                 btnShield.disabled = shdCost === 0 || player.credits < shdCost;
 
-                const maxF = getMaxFuel(player);
-                const curF = Math.ceil(player.fuel);
-                const fuelCost = calcRefuelCost();
-                document.getElementById('stFuelStatus').textContent = `Thruster Fuel: ${curF} / ${maxF}`;
+                const maxF = getMaxFuel(ship);
+                const curF = Math.ceil(ship.fuel);
+                const fuelCost = isPlayerShip ? calcRefuelCost(ship) : 0;
+                document.getElementById('stFuelStatus').textContent = isPlayerShip
+                    ? `Thruster Fuel: ${curF} / ${maxF}`
+                    : 'Thruster Fuel: Unlimited (Fleet Ship)';
                 const btnFuel = document.getElementById('btnRefuelShip');
+                btnFuel.classList.toggle('hidden', !isPlayerShip);
                 btnFuel.textContent = fuelCost === 0 ? '✓ Fuel Tanks Full' : `⛽ Refuel Tanks (${fuelCost.toLocaleString()} CR)`;
                 btnFuel.disabled = fuelCost === 0 || player.credits < fuelCost;
+
+                const missileCapacity = getMissileCapacity(ship);
+                const btnReloadMissiles = document.getElementById('btnReloadMissiles');
+                btnReloadMissiles.textContent = ship.missileAmmo >= missileCapacity
+                    ? `✓ Missiles Full (${ship.missileAmmo} / ${missileCapacity})`
+                    : `🚀 Reload Missiles (${ship.missileAmmo} / ${missileCapacity})`;
+                btnReloadMissiles.disabled = ship.missileAmmo >= missileCapacity;
             }
 
             const barrelNames = ['Single Blaster', 'Twin Blasters', 'Tri-Laser', 'Quad-Volley'];
-            const bRank = player.upgrades.multiBarrel || 0;
+            const bRank = ship.upgrades.multiBarrel || 0;
             const volleyMult = bRank === 0 ? 1 : (bRank === 1 ? 1.44 : (bRank === 2 ? 2.01 : 2.32));
-            const dps = Math.round((getLaserDamage(player) * volleyMult) / getLaserInterval(player));
+            const dps = Math.round((getLaserDamage(ship) * volleyMult) / getLaserInterval(ship));
 
             const statsData = [
                 { label: 'Weapon Rank', val: `${ROMAN_RANKS[wRank]} (${getWeaponRankPalette(wRank).rankName.split(' ')[2] || 'Std'})` },
                 { label: 'Weapon DPS', val: `${dps} /s` },
                 { label: 'Ordnance', val: barrelNames[bRank] },
-                { label: 'Max Hull', val: `${getMaxHull(player)} HP` },
-                { label: 'Deflector', val: `${getMaxShield(player)} SHD` },
-                { label: 'Fuel Cap', val: `${getMaxFuel(player)} Units` },
+                { label: 'Max Hull', val: `${getMaxHull(ship)} HP` },
+                { label: 'Deflector', val: `${getMaxShield(ship)} SHD` },
+                { label: 'Fuel Cap', val: isPlayerShip ? `${getMaxFuel(ship)} Units` : 'Unlimited' },
                 { label: 'Ship Mass', val: `${sDef.weight.toFixed(2)} t` },
-                { label: 'Cargo Hold', val: `${getMaxCargo(player)} Units` }
+                { label: 'Cargo Hold', val: `${getMaxCargo(ship)} Units` },
+                { label: 'Missile Rack', val: `${ship.missileAmmo} / ${getMissileCapacity(ship)}` }
             ];
 
             document.getElementById('shipStatsBar').innerHTML = statsData.map(s => `
@@ -3970,12 +4966,13 @@
             // Render 3-Branch RPG Tech Nodes
             const branches = { weapons: [], defense: [], utility: [] };
             for (const [key, node] of Object.entries(RPG_NODES)) {
-                const curRank = player.upgrades[key] || 0;
+                if (!isPlayerShip && key === 'fuelCells') continue;
+                const curRank = ship.upgrades[key] || 0;
                 const isMax = curRank >= node.maxRank;
                 const crCost = isMax ? 0 : node.costs[curRank];
                 const tpCost = isMax ? 0 : node.tpCosts[curRank];
-                const reqMet = !node.req || (player.upgrades[node.req.node] || 0) >= node.req.rank;
-                const canAfford = player.credits >= crCost && player.techPoints >= tpCost;
+                const reqMet = !node.req || (ship.upgrades[node.req.node] || 0) >= node.req.rank;
+                const canAfford = player.credits >= crCost && ship.techPoints >= tpCost;
                 const canBuy = isDocked && !isMax && reqMet && canAfford;
 
                 let btnLabel = '';
@@ -4014,28 +5011,30 @@
 
         function purchaseRpgNode(key) {
             if (!checkDockableStation()) return;
+            const ship = getStationServiceShip();
             const node = RPG_NODES[key];
             if (!node) return;
-            const curRank = player.upgrades[key] || 0;
+            if (ship !== player && key === 'fuelCells') return;
+            const curRank = ship.upgrades[key] || 0;
             if (curRank >= node.maxRank) return;
-            if (node.req && (player.upgrades[node.req.node] || 0) < node.req.rank) return;
+            if (node.req && (ship.upgrades[node.req.node] || 0) < node.req.rank) return;
 
             const crCost = node.costs[curRank];
             const tpCost = node.tpCosts[curRank];
-            if (player.credits < crCost || player.techPoints < tpCost) return;
+            if (player.credits < crCost || ship.techPoints < tpCost) return;
 
             player.credits -= crCost;
-            player.techPoints -= tpCost;
-            player.upgrades[key] = curRank + 1;
+            ship.techPoints -= tpCost;
+            ship.upgrades[key] = curRank + 1;
 
             if (key === 'hullPlating') {
-                player.hull = Math.min(getMaxHull(player), player.hull + 45);
+                ship.hull = Math.min(getMaxHull(ship), ship.hull + 45);
             } else if (key === 'shieldCore') {
-                player.shield = Math.min(getMaxShield(player), player.shield + 38);
+                ship.shield = Math.min(getMaxShield(ship), ship.shield + 38);
             } else if (key === 'fuelCells') {
-                player.fuel = Math.min(getMaxFuel(player), player.fuel + 38);
+                ship.fuel = Math.min(getMaxFuel(ship), ship.fuel + 38);
             } else if (key === 'plasmaOutput') {
-                player.color = getPlayerRankColor(player);
+                ship.color = getPlayerRankColor(ship);
             }
 
             sfx.playPickup(3);
@@ -4293,13 +5292,27 @@
         document.getElementById('btnCloseModal').addEventListener('click', closeRpgModal);
         document.getElementById('btnResumeFlight').addEventListener('click', closeRpgModal);
         document.getElementById('btnRespawnNow').addEventListener('click', respawnPlayerAtNearestStation);
+        document.getElementById('btnFireMissile').addEventListener('click', tryFirePlayerMissile);
+
+        document.getElementById('btnReloadMissiles').addEventListener('click', () => {
+            if (!checkDockableStation()) return;
+            const ship = getStationServiceShip();
+            ship.missileAmmo = getMissileCapacity(ship);
+            sfx.playPickup(2);
+            persistNow();
+            refreshRpgStationModal();
+            updateHUD();
+        });
 
         document.getElementById('btnSellAll').addEventListener('click', () => {
-            if (!checkDockableStation()) return;
+            if (!checkDockableStation() || activeStationTab !== 'primary') return;
             const val = calcTotalCargoValue();
             if (val <= 0) return;
             player.credits += val;
             player.cargo = { iron: 0, cobalt: 0, gold: 0, emerald: 0, aether: 0 };
+            for (const ship of fleetShips) {
+                ship.cargo = { iron: 0, cobalt: 0, gold: 0, emerald: 0, aether: 0 };
+            }
             sfx.playPickup(4);
             persistNow();
             refreshRpgStationModal();
@@ -4308,10 +5321,11 @@
 
         document.getElementById('btnRepairHull').addEventListener('click', () => {
             if (!checkDockableStation()) return;
-            const cost = calcRepairCost();
+            const ship = getStationServiceShip();
+            const cost = calcRepairCost(ship);
             if (cost > 0 && player.credits >= cost) {
                 player.credits -= cost;
-                player.hull = getMaxHull(player);
+                ship.hull = getMaxHull(ship);
                 sfx.playPickup(2);
                 persistNow();
                 refreshRpgStationModal();
@@ -4321,10 +5335,11 @@
 
         document.getElementById('btnRechargeShield').addEventListener('click', () => {
             if (!checkDockableStation()) return;
-            const cost = calcShieldRepairCost();
+            const ship = getStationServiceShip();
+            const cost = calcShieldRepairCost(ship);
             if (cost > 0 && player.credits >= cost) {
                 player.credits -= cost;
-                player.shield = getMaxShield(player);
+                ship.shield = getMaxShield(ship);
                 sfx.playPickup(3);
                 persistNow();
                 refreshRpgStationModal();
@@ -4334,10 +5349,12 @@
 
         document.getElementById('btnRefuelShip').addEventListener('click', () => {
             if (!checkDockableStation()) return;
-            const cost = calcRefuelCost();
+            const ship = getStationServiceShip();
+            if (ship !== player) return;
+            const cost = calcRefuelCost(ship);
             if (cost > 0 && player.credits >= cost) {
                 player.credits -= cost;
-                player.fuel = getMaxFuel(player);
+                ship.fuel = getMaxFuel(ship);
                 sfx.playPickup(1);
                 persistNow();
                 refreshRpgStationModal();
